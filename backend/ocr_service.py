@@ -1,20 +1,22 @@
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from paddleocr import PaddleOCR
+import pytesseract
+import io
+from PIL import Image
 from pathlib import Path
 import re
 import tempfile
 import unicodedata
+from car_database import NORMALIZED_CAR_DATABASE, normalize_car_name
+import os
 
+if os.name == "nt":
+    pytesseract.pytesseract.tesseract_cmd = (
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    )
 app = FastAPI(
     title="Asphalt Championship OCR",
     version="2.1"
-)
-
-ocr = PaddleOCR(
-    lang="en",
-    use_textline_orientation=True,
-    enable_mkldnn=False
 )
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
@@ -25,21 +27,30 @@ def normalize_text(text):
     return re.sub(r"[^A-Z0-9]", "", text.upper())
 
 
+
 def extract_time(text):
+    text = str(text)
+
+    # Remove spaces around the decimal point
+    text = re.sub(r"\s*\.\s*", ".", text)
+
+    # Match race times with 1-3 millisecond digits
     match = re.search(
-        r"(?<!\d)(\d{1,2}):(\d{2})\.(\d{3})(?!\d)",
-        str(text)
+        r"(?<!\d)(\d{1,2}):(\d{2})\.(\d{1,3})(?!\d)",
+        text
     )
 
     if not match:
         return None
 
-    minutes, seconds, milliseconds = map(int, match.groups())
+    minutes, seconds, milliseconds = match.groups()
 
-    if seconds >= 60:
+    if int(seconds) >= 60:
         return None
 
-    return match.group(0)
+    milliseconds = milliseconds.ljust(3, "0")
+
+    return f"{minutes}:{seconds}.{milliseconds}"
 
 
 def time_to_milliseconds(time_text):
@@ -62,6 +73,7 @@ def time_to_milliseconds(time_text):
     return minutes * 60000 + seconds * 1000 + milliseconds
 
 
+
 def extract_race_data(detected_text):
     normalized = [normalize_text(text) for text in detected_text]
 
@@ -69,71 +81,67 @@ def extract_race_data(detected_text):
         "RACERESULTS" in text for text in normalized
     )
 
+    # Extract YOUR TIME
     race_time = None
 
     for index, text in enumerate(normalized):
         if "YOURTIME" in text:
-            race_time = extract_time(detected_text[index])
+            search_text = detected_text[index]
 
-            if not race_time and index + 1 < len(detected_text):
-                race_time = extract_time(detected_text[index + 1])
+            if index + 1 < len(detected_text):
+                search_text += " " + detected_text[index + 1]
+
+            race_time = extract_time(search_text)
 
             if race_time:
                 break
-
-    
-    # Extract car name
+    # Extract leaderboard row
     car_name = None
-
-    for index, text in enumerate(normalized):
-
-        if text in ("CARNAME", "CARNAMES"):
-
-            for candidate in detected_text[index + 1:index + 10]:
-
-                candidate = candidate.strip()
-                candidate_normalized = normalize_text(candidate)
-
-                # Ignore table headers, positions and numeric values
-                if not candidate:
-                    continue
-
-                if candidate_normalized in (
-                    "TIME", "PLAYER", "POS", "POSITION",
-                    "NEXT", "CARNAME", "CARNAMES"
-                ):
-                    continue
-
-                if candidate.isdigit():
-                    continue
-
-                if extract_time(candidate):
-                    continue
-
-                # Ignore likely player names
-                if "™" in candidate or candidate.startswith("()"):
-                    continue
-
-                car_name = candidate
-                break
-
-            break
-
-
     leaderboard_time = None
 
-    for index, text in enumerate(normalized):
-        if text == "TIME":
-            for candidate in detected_text[index + 1:index + 8]:
+    for index, text in enumerate(detected_text):
+        normalized_line = normalize_text(text)
+
+        if "PLAYER" in normalized_line and "CARNAME" in normalized_line:
+            # Look at the next few OCR lines for the first race row
+            for candidate in detected_text[index + 1:index + 5]:
+
                 detected = extract_time(candidate)
 
                 if detected:
                     leaderboard_time = detected
+
+                    # Remove the detected time from the row
+                    row_without_time = re.sub(
+                        r"\d{1,2}\s*:\s*\d{2}\s*\.\s*\d{1,3}",
+                        "",
+                        candidate
+                    )
+
+                    # Remove position and player-name portion
+                    row_without_time = re.sub(
+                        r"^\s*\d+\s+\(\(\)\)\s*@?\s*",
+                        "",
+                        row_without_time
+                    )
+
+                    # Find car name after the player name
+                    # Identify the car using the official car database
+                    normalized_row = normalize_car_name(candidate)
+
+                    for normalized_car, official_name in NORMALIZED_CAR_DATABASE.items():
+                        if normalized_car in normalized_row:
+                            car_name = official_name
+                            break
+
                     break
+
             break
 
-    race_time_ms = time_to_milliseconds(race_time)
+   # Use leaderboard time as the official submission time
+    official_time = leaderboard_time or race_time
 
+    race_time_ms = time_to_milliseconds(official_time)
     time_matches = (
         race_time is not None
         and leaderboard_time is not None
@@ -142,14 +150,14 @@ def extract_race_data(detected_text):
 
     return {
         "results_screen": results_screen,
-        "race_time": race_time,
+        "race_time": official_time,
+        "your_time":race_time,
         "race_time_ms": race_time_ms,
         "car_name": car_name,
         "leaderboard_time": leaderboard_time,
         "time_matches": time_matches,
         "detected_text": detected_text
     }
-
 
 @app.post("/ocr/preview")
 async def preview_race_time(screenshot: UploadFile = File(...)):
@@ -186,19 +194,57 @@ async def preview_race_time(screenshot: UploadFile = File(...)):
             temp.write(image_bytes)
             temp_path = temp.name
 
-        results = ocr.predict(temp_path)
-        detected_text = []
+        image = Image.open(temp_path).convert("RGB")
+        # Dedicated OCR pass for YOUR TIME
+        width, height = image.size
 
-        for result in results:
-            data = result.json
+        time_crop = image.crop((
+        int(width * 0.10),
+    int(height * 0.12),
+    int(width * 0.90),
+    int(height * 0.32)
+))
 
-            if callable(data):
-                data = data()
+        time_crop = time_crop.resize(
+            (time_crop.width * 3, time_crop.height * 3),
+            Image.Resampling.LANCZOS
+)
 
-            detected_text.extend(
-                data.get("res", {}).get("rec_texts", [])
-            )
+        time_text = pytesseract.image_to_string(
+        time_crop,
+        lang="eng",
+        config="--oem 3 --psm 6 -c tessedit_char_whitelist=0123456789:."
+    )
 
+        print("TIME OCR:", repr(time_text))
+        data = pytesseract.image_to_data(
+        image,
+            lang="eng",
+        config="--oem 3 --psm 6",
+        output_type=pytesseract.Output.DICT
+        )
+
+        lines = {}
+
+        for i, word in enumerate(data["text"]):
+            word = word.strip()
+
+            if not word:
+                continue
+
+            key = (
+        data["page_num"][i],
+        data["block_num"][i],
+        data["par_num"][i],
+        data["line_num"][i]
+        )
+
+            lines.setdefault(key, []).append(word)
+
+        detected_text = [
+        " ".join(words)
+            for words in lines.values()
+        ]
         race_data = extract_race_data(detected_text)
 
         if not race_data["race_time"]:

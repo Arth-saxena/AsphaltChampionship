@@ -630,8 +630,8 @@ async def preview_submission(
         if not car_name:
             raise HTTPException(422, "Could not detect car name.")
 
-        if not leaderboard_time or not time_matches:
-            raise HTTPException(422, "Race time does not match leaderboard time.")
+        if not leaderboard_time:
+            raise HTTPException(422, "Could not detect official leaderboard time.")
 
         # Compare detected car with the weekly event car
         detected_car = "".join(
