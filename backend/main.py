@@ -19,6 +19,8 @@ import shutil
 from datetime import datetime, time as datetime_time, timedelta
 from zoneinfo import ZoneInfo
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import cloudinary
+import cloudinary.uploader
 IST = ZoneInfo("Asia/Kolkata")
 SessionLocal = sessionmaker(
     autocommit=False,
@@ -332,6 +334,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 
+
 @app.post("/submissions/confirm")
 async def confirm_submission(
     preview_id: str = Form(...),
@@ -351,14 +354,13 @@ async def confirm_submission(
             status_code=403,
             detail="This preview does not belong to your account."
         )
-    # Ensure the preview belongs to the selected weekly event
+
     if preview["event_id"] != event_id:
         raise HTTPException(
-        status_code=400,
-        detail="Event mismatch. Please upload your screenshot again."
-    )
+            status_code=400,
+            detail="Event mismatch. Please upload your screenshot again."
+        )
 
-    # Check preview expiry
     if time.time() - preview["created_at"] > PREVIEW_EXPIRY:
         Path(preview["screenshot_path"]).unlink(missing_ok=True)
         PREVIEW_STORE.pop(preview_id, None)
@@ -374,7 +376,8 @@ async def confirm_submission(
         raise HTTPException(400, "Invalid detected race time.")
 
     db = SessionLocal()
-    permanent_path = None
+    uploaded_public_id = None
+    committed = False
 
     try:
         event = db.query(WeeklyEvent).filter(
@@ -386,41 +389,70 @@ async def confirm_submission(
                 status_code=404,
                 detail="Weekly event not found."
             )
+
         now = datetime.now(IST).replace(tzinfo=None)
 
         if not (event.starts_at <= now < event.ends_at):
             raise HTTPException(
-        status_code=403,
-        detail="This event has closed. Your submission cannot be confirmed."
+                status_code=403,
+                detail="This event has closed. Your submission cannot be confirmed."
+            )
+
+        # Configure Cloudinary
+        cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+        api_key = os.getenv("CLOUDINARY_API_KEY")
+        api_secret = os.getenv("CLOUDINARY_API_SECRET")
+
+        if not all([cloud_name, api_key, api_secret]):
+            raise HTTPException(
+                status_code=500,
+                detail="Cloudinary configuration is missing."
+            )
+
+        cloudinary.config(
+            cloud_name=cloud_name,
+            api_key=api_key,
+            api_secret=api_secret,
+            secure=True
         )
-        # Preserve the original screenshot permanently
-        extension = Path(preview["screenshot_path"]).suffix
-        filename = f"{uuid4().hex}{extension}"
-        permanent_path = UPLOAD_DIR / filename
 
-        import shutil
-        shutil.copy2(preview["screenshot_path"], permanent_path)
+        # Upload screenshot to Cloudinary
+        upload_result = cloudinary.uploader.upload(
+            preview["screenshot_path"],
+            folder="asphalt-championship/race-submissions",
+            public_id=uuid4().hex,
+            resource_type="image"
+        )
 
+        screenshot_url = upload_result["secure_url"]
+        uploaded_public_id = upload_result["public_id"]
+
+        # Save permanent Cloudinary URL in database
         submission = RaceSubmission(
             player_id=current_player.id,
             event_id=event_id,
             race_time_ms=race_time_ms,
-            screenshot_path=str(permanent_path)
+            screenshot_path=screenshot_url
         )
 
         db.add(submission)
         db.commit()
         db.refresh(submission)
+        committed = True
 
-        # Delete temporary preview after successful submission
-        Path(preview["screenshot_path"]).unlink(missing_ok=True)
+        # Remove temporary preview file
+        try:
+            Path(preview["screenshot_path"]).unlink(missing_ok=True)
+        except OSError:
+            pass
+
         PREVIEW_STORE.pop(preview_id, None)
 
         return {
             "message": "Race submission successful!",
             "submission_id": submission.id,
             "player_id": submission.player_id,
-            "event_id": submission.event_id,
+            "event_id": event_id,
             "race_time": preview["race_time"],
             "race_time_ms": submission.race_time_ms
         }
@@ -428,14 +460,20 @@ async def confirm_submission(
     except Exception:
         db.rollback()
 
-        if permanent_path and permanent_path.exists():
-            permanent_path.unlink()
+        # Remove uploaded image if database saving failed
+        if uploaded_public_id and not committed:
+            try:
+                cloudinary.uploader.destroy(
+                    uploaded_public_id,
+                    resource_type="image"
+                )
+            except Exception:
+                pass
 
         raise
 
     finally:
         db.close()
-
 @app.get("/leaderboard/{event_id}")
 def get_leaderboard(
     event_id: int,

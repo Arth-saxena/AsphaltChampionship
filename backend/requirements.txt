@@ -9,3 +9,4 @@ email-validator
 httpx
 PyJWT
 pwdlib[argon2]
+cloudinary
