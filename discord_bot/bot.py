@@ -1,4 +1,5 @@
-
+import asyncio
+from aiohttp import web
 import os
 import discord
 from discord.ext import commands
@@ -219,4 +220,33 @@ async def leaderboard(
             "Could not retrieve the leaderboard. Check the event ID."
         )
 
-bot.run(TOKEN)
+async def health(request):
+    return web.json_response({
+        "status": "online",
+        "bot": "Asphalt Championship"
+    })
+
+
+async def main():
+    app = web.Application()
+    app.router.add_get("/", health)
+    app.router.add_get("/health", health)
+
+    port = int(os.getenv("PORT", 10000))
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+
+    print(f"Health server running on port {port}")
+
+    try:
+        await bot.start(TOKEN)
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
