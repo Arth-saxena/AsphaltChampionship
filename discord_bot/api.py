@@ -5,7 +5,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-API_BASE_URL = "http://127.0.0.1:8000"
+API_BASE_URL = os.getenv(
+    "API_BASE_URL",
+    "https://asphaltchampionship.onrender.com"
+)
 
 API_EMAIL = os.getenv("API_EMAIL")
 API_PASSWORD = os.getenv("API_PASSWORD")
