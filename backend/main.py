@@ -42,6 +42,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "https://asphalt-championship.vercel.app/",
+        "https://asphalt-championship-1296iboyg-arth-saxenas-projects.vercel.app/",
     ],
     allow_credentials=True,
     allow_methods=["*"],
