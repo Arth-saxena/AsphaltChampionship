@@ -33,3 +33,4 @@ temp/
 tmp/
 # Uploaded race screenshots and generated previews
 backend/uploads/
+asphalt_backup.sql

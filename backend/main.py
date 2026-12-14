@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import httpx
 from uuid import uuid4
@@ -38,7 +39,10 @@ PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://asphalt-championship.vercel.app/",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -590,7 +594,7 @@ async def preview_submission(
 
         async with httpx.AsyncClient(timeout=90.0) as client:
             response = await client.post(
-                "http://127.0.0.1:8001/ocr/preview",
+                f"{os.getenv('OCR_SERVICE_URL', 'http://127.0.0.1:8001')}/ocr/preview",
                 files={
                     "screenshot": (
                         f"race{suffix}",

@@ -6,6 +6,8 @@ from sqlalchemy.engine import URL
 
 load_dotenv()
 
+ssl_enabled = os.getenv("DB_SSL", "false").lower() == "true"
+
 database_url = URL.create(
     drivername="mysql+pymysql",
     username=os.getenv("DB_USER", "root"),
@@ -13,6 +15,10 @@ database_url = URL.create(
     host=os.getenv("DB_HOST", "127.0.0.1"),
     port=int(os.getenv("DB_PORT", "3306")),
     database=os.getenv("DB_NAME", "asphalt_championship"),
+    query={
+        "ssl_verify_cert": "true",
+        "ssl_verify_identity": "true",
+    } if ssl_enabled else {},
 )
 
 engine = create_engine(
