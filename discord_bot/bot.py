@@ -6,6 +6,9 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from discord import app_commands
 from api import get_events,get_leaderboard
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 load_dotenv()
 
@@ -29,6 +32,13 @@ class AsphaltBot(commands.Bot):
 
 
 bot = AsphaltBot()
+IST = ZoneInfo("Asia/Kolkata")
+
+RESULTS_CHANNEL_ID = 1581296640709369987
+
+scheduler = AsyncIOScheduler(
+    timezone=IST
+)
 
 
 @bot.event
@@ -36,6 +46,10 @@ async def on_ready():
     print(f"Logged in as {bot.user}")
     print("Asphalt Championship bot is online!")
 
+    if not scheduler.running:
+        await start_scheduler()
+
+    await announce_yesterday_results()    
 
 @bot.tree.command(
     name="ping",
@@ -161,6 +175,7 @@ async def currentevent(interaction: discord.Interaction):
             "Could not retrieve the current event."
         )
 
+
 @bot.tree.command(
     name="leaderboard",
     description="View the rankings for a championship event"
@@ -174,7 +189,6 @@ async def leaderboard(
 
     try:
         data = await get_leaderboard(event_id)
-
         rankings = data["leaderboard"]
 
         if not rankings:
@@ -220,6 +234,176 @@ async def leaderboard(
             "Could not retrieve the leaderboard. Check the event ID."
         )
 
+
+@bot.tree.command(
+    name="testresults",
+    description="Test yesterday's race results announcement"
+)
+async def testresults(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+
+    await announce_yesterday_results(test_latest=False)
+
+    await interaction.followup.send(
+        "✅ Results announcement test completed. Check the results channel and Render logs.",
+        ephemeral=True
+    )
+async def announce_yesterday_results(test_latest=False):
+    try:
+        now = datetime.now(IST)
+        yesterday = now.date() - timedelta(days=1)
+
+        events = await get_events()
+        selected_events = []
+        leaderboard_cache = {}
+
+        if test_latest:
+            # Find the latest event that has submissions.
+            for event in events:
+                data = await get_leaderboard(event["id"])
+
+                if data["leaderboard"]:
+                    leaderboard_cache[event["id"]] = data
+                    selected_events.append(event)
+
+            if selected_events:
+                selected_events.sort(
+                    key=lambda e: datetime.fromisoformat(
+                        e["starts_at"]
+                    ),
+                    reverse=True
+                )
+                selected_events = selected_events[:1]
+
+        else:
+            # Find yesterday's midnight-to-midnight event.
+            for event in events:
+                starts_at = datetime.fromisoformat(event["starts_at"])
+                ends_at = datetime.fromisoformat(event["ends_at"])
+
+                if starts_at.tzinfo is None:
+                    starts_at = starts_at.replace(tzinfo=IST)
+
+                if ends_at.tzinfo is None:
+                    ends_at = ends_at.replace(tzinfo=IST)
+
+                if (
+                    starts_at.date() == yesterday
+                    and ends_at.date() == now.date()
+                ):
+                    selected_events.append(event)
+
+        if not selected_events:
+            print("No matching event found.")
+            return
+
+        channel = bot.get_channel(RESULTS_CHANNEL_ID)
+
+        if channel is None:
+            channel = await bot.fetch_channel(RESULTS_CHANNEL_ID)
+
+        for event in selected_events:
+            event_id = event["id"]
+
+            # Check recent messages to prevent duplicate announcements.
+            already_announced = False
+
+            async for message in channel.history(limit=100):
+                if (
+                    message.author == bot.user
+                    and message.embeds
+                    and message.embeds[0].footer
+                    and message.embeds[0].footer.text
+                    == f"Asphalt Championship • Event #{event_id}"
+                ):
+                    already_announced = True
+                    break
+
+            if already_announced:
+                print(f"Event #{event_id} was already announced.")
+                continue
+
+            data = leaderboard_cache.get(event_id)
+
+            if data is None:
+                data = await get_leaderboard(event_id)
+
+            rankings = data["leaderboard"]
+
+            event_date = datetime.fromisoformat(
+                event["starts_at"]
+            ).date()
+
+            embed = discord.Embed(
+                title="🏆 ASPHALT CHAMPIONSHIP — DAILY RESULTS",
+                description=(
+                    f"🛣️ **Track:** {data['track_name']}\n"
+                    f"🚗 **Car:** {data['car_name']}\n"
+                    f"📅 **Date:** {event_date.strftime('%d %B %Y')}\n"
+                    f"🏁 **Event:** #{event_id}"
+                ),
+                color=discord.Color.gold()
+            )
+
+            if not rankings:
+                embed.add_field(
+                    name="No submissions",
+                    value="Nobody submitted a race time for this event.",
+                    inline=False
+                )
+            else:
+                medals = ["🥇", "🥈", "🥉"]
+
+                for player in rankings[:15]:
+                    rank = player["rank"]
+
+                    position = (
+                        medals[rank - 1]
+                        if 1 <= rank <= 3
+                        else f"#{rank}"
+                    )
+
+                    embed.add_field(
+                        name=f"{position} {player['username']}",
+                        value=(
+                            f"⏱️ **{player['formatted_time']}**\n"
+                            f"🆔 UID: `{player['game_uid']}`\n"
+                            f"🔄 Attempts: {player['attempts']}"
+                        ),
+                        inline=False
+                    )
+
+            embed.set_footer(
+                text=f"Asphalt Championship • Event #{event_id}"
+            )
+
+            content = (
+                "🧪 **TEST ANNOUNCEMENT — Race results preview!**"
+                if test_latest
+                else "🏁 **Yesterday's race results are here!**"
+            )
+
+            await channel.send(content=content, embed=embed)
+
+            print(f"Successfully announced Event #{event_id}")
+
+    except Exception as error:
+        print(f"Daily results announcement error: {error}")
+
+async def start_scheduler():
+    scheduler.add_job(
+        announce_yesterday_results,
+        trigger="cron",
+        hour=0,
+        minute=5,
+        id="daily_race_results",
+        replace_existing=True,
+        misfire_grace_time=3600
+    )
+
+    scheduler.start()
+
+    print("Daily results scheduler started for 12:05 AM IST.")
 async def health(request):
     return web.json_response({
         "status": "online",
