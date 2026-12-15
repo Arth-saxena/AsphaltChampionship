@@ -9,14 +9,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
 from database import engine, test_database_connection
-from models import Player,WeeklyEvent,RaceSubmission
+from models import Player,WeeklyEvent,RaceSubmission,DailyResultAnnouncement
 from schemas import (PlayerRegister, PlayerLogin, PlayerResponse,EventCreate,EventResponse)
 from auth import (hash_password, verify_password, create_access_token,decode_access_token)
 from fastapi import Depends
 import time
 import secrets
 import shutil
-from datetime import datetime, time as datetime_time, timedelta
+from datetime import datetime,date, time as datetime_time, timedelta
 from zoneinfo import ZoneInfo
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import cloudinary
@@ -536,6 +536,122 @@ def get_leaderboard(
             "event_id": event_id,
             "track_name": event.track_name,
             "car_name": event.car_name,
+            "leaderboard": leaderboard
+        }
+
+    finally:
+        db.close()
+
+@app.get("/daily-announcement")
+def get_daily_announcement(
+    current_player: Player = Depends(get_current_player)
+):
+    db = SessionLocal()
+
+    try:
+        today = datetime.now(IST).date()
+        yesterday = today - timedelta(days=1)
+
+        # Find yesterday's event (midnight-to-midnight IST)
+        yesterday_start = datetime.combine(
+            yesterday,
+            datetime_time.min
+        )
+        today_start = datetime.combine(
+            today,
+            datetime_time.min
+        )
+
+        event = db.query(WeeklyEvent).filter(
+            WeeklyEvent.starts_at >= yesterday_start,
+            WeeklyEvent.starts_at < today_start
+        ).first()
+
+        if not event:
+            return {
+                "show_announcement": False,
+                "message": "No event found for yesterday."
+            }
+
+        # Check whether this player has already seen today's announcement
+        already_seen = db.query(DailyResultAnnouncement).filter(
+            DailyResultAnnouncement.player_id == current_player.id,
+            DailyResultAnnouncement.shown_on == today
+        ).first()
+
+        if already_seen:
+            return {
+                "show_announcement": False,
+                "message": "Announcement already viewed."
+            }
+
+        # Record that this player is seeing the announcement
+        announcement = DailyResultAnnouncement(
+            player_id=current_player.id,
+            shown_on=today
+        )
+
+        db.add(announcement)
+
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return {
+                "show_announcement": False,
+                "message": "Announcement already viewed."
+            }
+
+        # Get yesterday's final leaderboard
+        results = (
+            db.query(
+                Player.id.label("player_id"),
+                Player.current_username.label("username"),
+                Player.game_uid.label("game_uid"),
+                func.min(RaceSubmission.race_time_ms).label("best_time_ms"),
+                func.count(RaceSubmission.id).label("attempts")
+            )
+            .join(
+                RaceSubmission,
+                Player.id == RaceSubmission.player_id
+            )
+            .filter(RaceSubmission.event_id == event.id)
+            .group_by(
+                Player.id,
+                Player.current_username,
+                Player.game_uid
+            )
+            .order_by(
+                func.min(RaceSubmission.race_time_ms).asc()
+            )
+            .all()
+        )
+
+        leaderboard = []
+
+        for rank, result in enumerate(results, start=1):
+            milliseconds = result.best_time_ms
+            minutes = milliseconds // 60000
+            seconds = (milliseconds % 60000) // 1000
+            ms = milliseconds % 1000
+
+            leaderboard.append({
+                "rank": rank,
+                "player_id": result.player_id,
+                "username": result.username,
+                "game_uid": result.game_uid,
+                "best_time_ms": milliseconds,
+                "formatted_time": f"{minutes:02d}:{seconds:02d}.{ms:03d}",
+                "attempts": result.attempts
+            })
+
+        return {
+            "show_announcement": True,
+            "date": yesterday.isoformat(),
+            "event_id": event.id,
+            "track_name": event.track_name,
+            "car_name": event.car_name,
+            "winner": leaderboard[0] if leaderboard else None,
             "leaderboard": leaderboard
         }
 

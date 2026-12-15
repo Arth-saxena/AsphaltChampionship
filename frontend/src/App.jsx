@@ -7,17 +7,20 @@ function App() {
     const [isRegister, setIsRegister] = useState(false);
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState("");
-
+    const [countdownNow, setCountdownNow] = useState(Date.now());
     const [form, setForm] = useState({
         email: "",
         password: "",
         game_uid: "",
         current_username: ""
     });
-
+    const [historyEvent, setHistoryEvent] = useState(null);
+const [historyLeaderboard, setHistoryLeaderboard] = useState([]);
+const [historyLoading, setHistoryLoading] = useState(false);
     const [player, setPlayer] = useState(
         () => JSON.parse(localStorage.getItem("player") || "null")
     );
+    const [activePlayerPage, setActivePlayerPage] = useState("dashboard");
 
     const [events, setEvents] = useState([]);
     const [selectedEvent, setSelectedEvent] = useState("");
@@ -27,6 +30,7 @@ function App() {
     const [leaderboard, setLeaderboard] = useState([]);
     const [leaderboardLoading, setLeaderboardLoading] = useState(false);
     const [leaderboardError, setLeaderboardError] = useState("");
+    const [dailyAnnouncement, setDailyAnnouncement] = useState(null);
     // ADMIN DASHBOARD
 const [adminEventForm, setAdminEventForm] = useState({
     track_name: "",
@@ -41,7 +45,20 @@ const [adminLeaderboardLoading, setAdminLeaderboardLoading] = useState(false);
 const [adminPlayers, setAdminPlayers] = useState([]);
 const [adminPlayersLoading, setAdminPlayersLoading] = useState(false);
     const token = localStorage.getItem("access_token");
+const activeEvent = events.find(
+    event => event.status === "open"
+);
 
+const remainingTime = activeEvent
+    ? Math.max(
+        0,
+        new Date(activeEvent.ends_at).getTime() - countdownNow
+    )
+    : 0;
+
+const countdownHours = Math.floor(remainingTime / 3600000);
+const countdownMinutes = Math.floor((remainingTime % 3600000) / 60000);
+const countdownSeconds = Math.floor((remainingTime % 60000) / 1000);
     function authHeaders() {
         return {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`
@@ -72,10 +89,30 @@ const [adminPlayersLoading, setAdminPlayersLoading] = useState(false);
             if (showLoading) setLeaderboardLoading(false);
         }
     }
+    async function loadDailyAnnouncement() {
+    try {
+        const response = await api.get("/daily-announcement", {
+            headers: authHeaders()
+        });
 
+        if (response.data.show_announcement) {
+            setDailyAnnouncement(response.data);
+        }
+    } catch (error) {
+        console.error("Unable to load daily announcement:", error);
+    }
+}
+    useEffect(() => {
+    const timer = setInterval(() => {
+        setCountdownNow(Date.now());
+    }, 1000);
+
+    return () => clearInterval(timer);
+}, []);
     useEffect(() => {
         if (player && token) {
             loadEvents();
+            loadDailyAnnouncement();
         }
     }, [player]);
 
@@ -92,27 +129,39 @@ const [adminPlayersLoading, setAdminPlayersLoading] = useState(false);
         return () => clearInterval(refreshInterval);
     }, [player, selectedEvent]);
 
-    async function loadEvents() {
-        try {
-            const response = await api.get("/events", {
-                headers: authHeaders()
-            });
-            console.log("EVENTS RECEIVED:", response.data);
-            setEvents(response.data);
+   async function loadEvents() {
+    try {
+        const response = await api.get("/events", {
+            headers: authHeaders()
+        });
 
-            if (response.data.length > 0) {
-                setSelectedEvent(String(response.data[0].id));
-            }
-        } catch (error) {
-            setMessage(
-                error.response?.data?.detail ||
-                "Unable to load daily events."
-            );
-        }
+        console.log("EVENTS RECEIVED:", response.data);
+        setEvents(response.data);
+
+        const currentEvent = response.data.find(
+            event => event.status === "open"
+        );
+
+        setSelectedEvent(
+            currentEvent ? String(currentEvent.id) : ""
+        );
+
+    } catch (error) {
+        setMessage(
+            error.response?.data?.detail ||
+            "Unable to load daily events."
+        );
     }
-    async function loadAdminLeaderboard(eventId) {
-    setAdminLeaderboardLoading(true);
-    setAdminLeaderboard(null);
+}
+async function loadHistoryLeaderboard(eventId) {
+    setHistoryLoading(true);
+
+    const selectedHistoryEvent = events.find(
+        event => String(event.id) === String(eventId)
+    );
+
+    setHistoryEvent(selectedHistoryEvent || null);
+    setHistoryLeaderboard([]);
 
     try {
         const response = await api.get(
@@ -120,15 +169,17 @@ const [adminPlayersLoading, setAdminPlayersLoading] = useState(false);
             { headers: authHeaders() }
         );
 
-        setAdminLeaderboard(response.data);
+        setHistoryLeaderboard(response.data.leaderboard || []);
 
     } catch (error) {
-        setAdminMessage(
+        console.error("Unable to load historical leaderboard:", error);
+
+        setMessage(
             error.response?.data?.detail ||
-            "Unable to load event leaderboard."
+            "Unable to load historical leaderboard."
         );
     } finally {
-        setAdminLeaderboardLoading(false);
+        setHistoryLoading(false);
     }
 }
 async function loadAdminPlayers() {
@@ -351,15 +402,31 @@ if (player && player.is_admin) {
     return (
         <main className="dashboard-page">
             <header className="dashboard-header">
-                <div className="brand">
-                    <h1>ASPHALT</h1>
-                    <p>CHAMPIONSHIP</p>
-                </div>
+    <div className="brand">
+        <h1>ASPHALT</h1>
+        <p>CHAMPIONSHIP</p>
+    </div>
 
-                <button className="logout-button" onClick={logout}>
-                    LOG OUT
-                </button>
-            </header>
+    <nav className="player-navigation">
+        <button
+            className={activePlayerPage === "dashboard" ? "active" : ""}
+            onClick={() => setActivePlayerPage("dashboard")}
+        >
+            DASHBOARD
+        </button>
+
+        <button
+            className={activePlayerPage === "history" ? "active" : ""}
+            onClick={() => setActivePlayerPage("history")}
+        >
+            RACE HISTORY
+        </button>
+    </nav>
+
+    <button className="logout-button" onClick={logout}>
+        LOG OUT
+    </button>
+</header>
 
             <section className="dashboard-content">
                 <div className="welcome-section">
@@ -529,62 +596,121 @@ if (player && player.is_admin) {
         return (
             <main className="dashboard-page">
                 <header className="dashboard-header">
-                    <div className="brand">
-                        <h1>ASPHALT</h1>
-                        <p>CHAMPIONSHIP</p>
-                    </div>
+    <div className="brand">
+        <h1>ASPHALT</h1>
+        <p>CHAMPIONSHIP</p>
+    </div>
 
-                    <button className="logout-button" onClick={logout}>
-                        LOG OUT
-                    </button>
-                </header>
+    <nav className="player-navigation">
+        <button
+            type="button"
+            className={activePlayerPage === "dashboard" ? "active" : ""}
+            onClick={() => setActivePlayerPage("dashboard")}
+        >
+            DASHBOARD
+        </button>
 
+        <button
+            type="button"
+            className={activePlayerPage === "history" ? "active" : ""}
+            onClick={() => setActivePlayerPage("history")}
+        >
+            RACE HISTORY
+        </button>
+    </nav>
+
+    <button className="logout-button" onClick={logout}>
+        LOG OUT
+    </button>
+</header>
                 <section className="dashboard-content">
-                    <div className="welcome-section">
-                        <p className="subtitle">PLAYER DASHBOARD</p>
-                        <h2>Welcome, {player.current_username}!</h2>
-                        <p>Your daily racing competition starts here.</p>
-                    </div>
+                {dailyAnnouncement && (
+    <div className="announcement-overlay">
+        <div className="announcement-modal">
+            <p className="subtitle">YESTERDAY'S RESULTS</p>
+            <h2>DAILY CHAMPION</h2>
 
-                    <section className="profile-card">
-                        <h3>PLAYER PROFILE</h3>
-                        <p><strong>Username:</strong> {player.current_username}</p>
-                        <p><strong>Asphalt UID:</strong> {player.game_uid}</p>
-                        <p><strong>Email:</strong> {player.email}</p>
-                    </section>
+            <p>
+                {dailyAnnouncement.track_name} — {dailyAnnouncement.car_name}
+            </p>
+
+            {dailyAnnouncement.winner ? (
+                <>
+                    <h3>
+                        🏆 {dailyAnnouncement.winner.username}
+                    </h3>
+                    <h2>
+                        {dailyAnnouncement.winner.formatted_time}
+                    </h2>
+                </>
+            ) : (
+                <p>No race submissions were recorded yesterday.</p>
+            )}
+
+            <h3>FINAL LEADERBOARD</h3>
+
+            {dailyAnnouncement.leaderboard.length > 0 ? (
+                dailyAnnouncement.leaderboard.map((entry) => (
+                    <div className="announcement-row" key={entry.player_id}>
+                        <span>#{entry.rank} {entry.username}</span>
+                        <strong>{entry.formatted_time}</strong>
+                    </div>
+                ))
+            ) : (
+                <p>No leaderboard entries available.</p>
+            )}
+
+            <button
+                onClick={() => setDailyAnnouncement(null)}
+            >
+                CONTINUE
+            </button>
+        </div>
+    </div>
+            )}
+            {activePlayerPage === "dashboard" ? (
+    <>
+                  <div className="dashboard-top">
+    <div className="welcome-section">
+        <p className="subtitle">PLAYER DASHBOARD</p>
+        <h2>Welcome, {player.current_username}!</h2>
+        <p>Your daily racing competition starts here.</p>
+    </div>
+
+    <section className="profile-card">
+        <h3>PLAYER PROFILE</h3>
+        <p><strong>Username:</strong> {player.current_username}</p>
+        <p><strong>Asphalt UID:</strong> {player.game_uid}</p>
+        <p><strong>Email:</strong> {player.email}</p>
+    </section>
+</div>
+
+<div className="dashboard-grid">
+    <div className="dashboard-left">
 
                     <section className="submission-card">
                         <p className="subtitle">daily COMPETITION</p>
                         <h2>SUBMIT YOUR RACE</h2>
 
-                        {events.length > 0 ? (
+                        {events.filter(event => event.status === "open").length > 0 ? (
                             <>
-                                <label>Select daily Event</label>
-
-                                <select
-                                    value={selectedEvent}
-                                    onChange={(e) => {
-                                        setSelectedEvent(e.target.value);
-                                        setPreview(null);
-                                    }}
-                                >
-                                    {events.map((event) => (
-                                        <option
-                                            key={event.id}
-                                            value={event.id}
-                                        >
-                                            {event.track_name} — {event.car_name}
-                                        </option>
-                                    ))}
-                                </select>
 
                                 {events
-                                    .filter(event => String(event.id) === selectedEvent)
+                                .filter(event => event.status === "open" && String(event.id) === selectedEvent)
                                     .map(event => (
                                         <div className="event-details" key={event.id}>
                                             <p><strong>Track:</strong> {event.track_name}</p>
                                             <p><strong>Car:</strong> {event.car_name}</p>
                                             <p><strong>Status:</strong> {event.status}</p>
+                                            <p>
+    <strong>Opens:</strong>{" "}
+    {new Date(event.starts_at).toLocaleString("en-IN")}
+</p>
+
+<p>
+    <strong>Closes:</strong>{" "}
+    {new Date(event.ends_at).toLocaleString("en-IN")}
+</p>
                                             <button
     type="button"
     onClick={() => loadAdminLeaderboard(event.id)}
@@ -713,19 +839,39 @@ if (player && player.is_admin) {
                             <p className="dashboard-message">{message}</p>
                         )}
                     </section>
+                            </div>
 
+    <div className="dashboard-right">
                     <section className="leaderboard-card">
                         <div className="leaderboard-heading">
-                            <div>
-                                <p className="subtitle">DAILY RANKINGS</p>
-                                <h2>CURRENT LEADERBOARD</h2>
-                            </div>
-                            <span className="live-indicator">
-                                <span className="live-dot"></span>
-                                LIVE
-                            </span>
-                        </div>
+    <div>
+        <p className="subtitle">DAILY RANKINGS</p>
+        <h2>CURRENT LEADERBOARD</h2>
+    </div>
 
+    <div className="leaderboard-heading-right">
+        {activeEvent && (
+            <div className="compact-countdown">
+                <span>ENDS IN</span>
+
+                {remainingTime > 0 ? (
+                    <strong>
+                        {String(countdownHours).padStart(2, "0")}:
+                        {String(countdownMinutes).padStart(2, "0")}:
+                        {String(countdownSeconds).padStart(2, "0")}
+                    </strong>
+                ) : (
+                    <strong className="countdown-closed">CLOSED</strong>
+                )}
+            </div>
+        )}
+
+        <span className="live-indicator">
+            <span className="live-dot"></span>
+            LIVE
+        </span>
+    </div>
+</div>
                         {leaderboardLoading ? (
                             <p className="leaderboard-status">Loading leaderboard...</p>
                         ) : leaderboardError ? (
@@ -767,16 +913,113 @@ if (player && player.is_admin) {
 
                         <p className="leaderboard-footnote">
                             Rankings update automatically every 10 seconds.
-                            Fastest valid time determines your position.
-                        </p>
+                                                </p>
                     </section>
-                </section>
+                </div>
+            </div>
+    </>
+) : (
+    <section className="race-history-page">
+        <p className="subtitle">YOUR RACING RECORD</p>
+        <h2>RACE HISTORY</h2>
+        <p>Browse previous events and their final rankings.</p>
+
+        <div className="history-selector">
+    <label htmlFor="history-event">SELECT EVENT</label>
+
+    <select
+        id="history-event"
+        value={historyEvent?.id || ""}
+        onChange={(e) => {
+            if (e.target.value) {
+                loadHistoryLeaderboard(Number(e.target.value));
+            } else {
+                setHistoryEvent(null);
+                setHistoryLeaderboard([]);
+            }
+        }}
+    >
+        <option value="">Choose a previous event...</option>
+
+        {events
+            .filter(event => event.status === "closed")
+            .sort((a, b) =>
+                new Date(b.starts_at) - new Date(a.starts_at)
+            )
+            .map(event => (
+                <option key={event.id} value={event.id}>
+                    {event.track_name} — {new Date(event.starts_at).toLocaleDateString("en-IN")}
+                </option>
+            ))}
+    </select>
+</div>
+
+        {historyEvent && (
+            <div className="history-leaderboard">
+                <div className="history-event-header">
+    <div>
+        <p className="subtitle">EVENT RESULTS</p>
+        <h2>{historyEvent.track_name}</h2>
+        <p>{historyEvent.car_name}</p>
+    </div>
+
+    <div className="history-event-date">
+        {new Date(historyEvent.starts_at).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric"
+        })}
+    </div>
+</div>
+
+<div className="history-section-title">
+    <h3>FINAL LEADERBOARD</h3>
+    <span>{historyLeaderboard.length} PLAYERS</span>
+</div>
+
+                {historyLoading ? (
+                    <p>Loading leaderboard...</p>
+                ) : historyLeaderboard.length === 0 ? (
+                    <p>No submissions were recorded for this event.</p>
+                ) : (
+                    <div className="leaderboard-list">
+                        <div className="leaderboard-table-header">
+                            <span>RANK</span>
+                            <span>PLAYER</span>
+                            <span>BEST TIME</span>
+                            <span>ATTEMPTS</span>
+                        </div>
+
+                        {historyLeaderboard.map(item => (
+                            <div className="leaderboard-row" key={item.player_id}>
+                                <div className={`leaderboard-rank rank-${item.rank}`}>
+                                    #{item.rank}
+                                </div>
+                                <div className="leaderboard-player">
+                                    <strong>{item.username}</strong>
+                                    <span>UID: {item.game_uid}</span>
+                                </div>
+                                <div className="leaderboard-time">
+                                    {item.formatted_time}
+                                </div>
+                                <div className="leaderboard-attempts">
+                                    {item.attempts}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        )}
+    </section>
+)}
+</section>
 
                 <footer className="footer-text">
                     ASPHALT CHAMPIONSHIP © 2026
                 </footer>
             </main>
-        );
+        );              
     }
 
     // LOGIN AND REGISTRATION
@@ -875,5 +1118,4 @@ if (player && player.is_admin) {
         </main>
     );
 }
-
 export default App;

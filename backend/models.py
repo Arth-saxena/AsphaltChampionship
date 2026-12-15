@@ -1,4 +1,3 @@
-
 from sqlalchemy import (
     Column,
     Integer,
@@ -7,7 +6,9 @@ from sqlalchemy import (
     ForeignKey,
     BigInteger,
     Index,
-    Boolean
+    Boolean,
+    Date,
+    UniqueConstraint
 )
 from sqlalchemy.sql import func
 from sqlalchemy.orm import declarative_base
@@ -114,6 +115,26 @@ class RaceSubmission(Base):
         Index("idx_submission_event_player", "event_id", "player_id"),
     )
 
+# 5. DAILY RESULTS ANNOUNCEMENT TRACKING
+class DailyResultAnnouncement(Base):
+    __tablename__ = "daily_result_announcements"
 
+    id = Column(Integer, primary_key=True, index=True)
+
+    player_id = Column(
+        Integer,
+        ForeignKey("players.id"),
+        nullable=False
+    )
+
+    shown_on = Column(Date, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "player_id",
+            "shown_on",
+            name="uq_player_daily_announcement"
+        ),
+    )
 # Create all tables after defining all models
 Base.metadata.create_all(bind=engine)
