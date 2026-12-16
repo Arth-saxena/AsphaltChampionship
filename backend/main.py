@@ -815,26 +815,30 @@ async def preview_submission(
             "car_name": car_name,
             "results_screen": results_screen,
             "leaderboard_time": leaderboard_time,
-            "time_matches": time_matches,
+            "time_matches": (
+    time_matches if time_matches is not None else False
+),
             "screenshot_path": str(screenshot_path),
             "created_at": time.time()
         }
 
         return {
-            "preview_id": preview_id,
-            "race_time": race_time,
-            "race_time_ms": race_time_ms,
-            "car_name": car_name,
-            "required_car": event.car_name,
-            "validation": {
-                "results_screen": True,
-                "time_matches": True,
-                "car_detected": True,
-                "car_matches": True
-            },
-            "expires_in_seconds": PREVIEW_EXPIRY,
-            "message": "Screenshot passed automatic validation."
-        }
+    "preview_id": preview_id,
+    "race_time": race_time,
+    "race_time_ms": race_time_ms,
+    "car_name": car_name,
+    "required_car": event.car_name,
+    "leaderboard_time": leaderboard_time,
+    "validation": {
+        "results_screen": True,
+        "time_detected": True,
+        "car_detected": True,
+        "car_matches": True,
+        "time_matches": time_matches
+    },
+    "expires_in_seconds": PREVIEW_EXPIRY,
+    "message": "Screenshot passed automatic validation."
+}
 
     except httpx.RequestError:
         raise HTTPException(
