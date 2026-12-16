@@ -435,151 +435,174 @@ if (player && player.is_admin) {
                     <p>Manage daily Asphalt racing competitions.</p>
                 </div>
 
-                <section className="submission-card">
-                    <p className="subtitle">EVENT MANAGEMENT</p>
-                    <h2>CREATE DAILY EVENT</h2>
-
-                    <form onSubmit={createDailyEvent}>
-                        <label>Track Name</label>
-                        <input
-                            type="text"
-                            placeholder="Enter track name"
-                            value={adminEventForm.track_name}
-                            onChange={(e) =>
-                                setAdminEventForm({
-                                    ...adminEventForm,
-                                    track_name: e.target.value
-                                })
-                            }
-                            required
-                        />
-
-                        <label>Required Car</label>
-                        <input
-                            type="text"
-                            placeholder="Enter required car"
-                            value={adminEventForm.car_name}
-                            onChange={(e) =>
-                                setAdminEventForm({
-                                    ...adminEventForm,
-                                    car_name: e.target.value
-                                })
-                            }
-                            required
-                        />
-
-                        <label>Event Opening Date</label>
-                        <input
-                            type="date"
-                            value={adminEventForm.event_date}
-                            onChange={(e) =>
-                                setAdminEventForm({
-                                    ...adminEventForm,
-                                    event_date: e.target.value
-                                })
-                            }
-                            required
-                        />
-
-                        <p className="expiry-text">
-                            Opens: 12:00 AM IST on selected date.
-                            <br />
-                            Closes: 12:00 AM IST the following day.
-                        </p>
-
-                        <button type="submit" disabled={adminLoading}>
-                            {adminLoading
-                                ? "CREATING..."
-                                : "CREATE DAILY EVENT"}
-                        </button>
-                    </form>
-
-                    {adminMessage && (
-                        <p className="dashboard-message">
-                            {adminMessage}
-                        </p>
-                    )}
-                </section>
-
                 
-<section className="leaderboard-card">
-    <h2>ALL EVENTS</h2>
+<div className="admin-dashboard-grid">
 
-    {events.length === 0 ? (
-        <p>No events created yet.</p>
-    ) : (
-        events.map(event => (
-            <div className="event-details" key={event.id}>
-                <h3>{event.track_name}</h3>
-                <p><strong>Car:</strong> {event.car_name}</p>
-                <p><strong>Opens:</strong> {new Date(event.starts_at).toLocaleString("en-IN")}</p>
-                <p><strong>Closes:</strong> {new Date(event.ends_at).toLocaleString("en-IN")}</p>
-                <p><strong>Status:</strong> {event.status}</p>
+    {/* LEFT COLUMN */}
+    <div className="admin-left-column">
 
-                <button
-                    type="button"
-                    onClick={() => loadAdminLeaderboard(event.id)}
-                >
-                    VIEW LEADERBOARD
+        <section className="submission-card">
+            <p className="subtitle">EVENT MANAGEMENT</p>
+            <h2>CREATE DAILY EVENT</h2>
+
+            <form onSubmit={createDailyEvent}>
+                <label>Track Name</label>
+                <input
+                    type="text"
+                    placeholder="Enter track name"
+                    value={adminEventForm.track_name}
+                    onChange={(e) =>
+                        setAdminEventForm({
+                            ...adminEventForm,
+                            track_name: e.target.value
+                        })
+                    }
+                    required
+                />
+
+                <label>Required Car</label>
+                <input
+                    type="text"
+                    placeholder="Enter required car"
+                    value={adminEventForm.car_name}
+                    onChange={(e) =>
+                        setAdminEventForm({
+                            ...adminEventForm,
+                            car_name: e.target.value
+                        })
+                    }
+                    required
+                />
+
+                <label>Event Opening Date</label>
+                <input
+                    type="date"
+                    value={adminEventForm.event_date}
+                    onChange={(e) =>
+                        setAdminEventForm({
+                            ...adminEventForm,
+                            event_date: e.target.value
+                        })
+                    }
+                    required
+                />
+
+                <p className="expiry-text">
+                    Opens: 12:00 AM IST on selected date.
+                    <br />
+                    Closes: 12:00 AM IST the following day.
+                </p>
+
+                <button type="submit" disabled={adminLoading}>
+                    {adminLoading ? "CREATING..." : "CREATE DAILY EVENT"}
                 </button>
-            </div>
-        ))
-    )}
-</section>
+            </form>
 
-<section className="leaderboard-card">
-    <h2>EVENT LEADERBOARD</h2>
+            {adminMessage && (
+                <p className="dashboard-message">{adminMessage}</p>
+            )}
+        </section>
+        <section className="leaderboard-card">
+            <h2>EVENT LEADERBOARD</h2>
 
-    {adminLeaderboardLoading ? (
-        <p>Loading leaderboard...</p>
-    ) : adminLeaderboard ? (
-        <>
-            <h3>{adminLeaderboard.track_name}</h3>
-            <p>Required Car: {adminLeaderboard.car_name}</p>
+            {adminLeaderboardLoading ? (
+                <p>Loading leaderboard...</p>
+            ) : adminLeaderboard ? (
+                <>
+                    <h3>{adminLeaderboard.track_name}</h3>
+                    <p>Required Car: {adminLeaderboard.car_name}</p>
 
-            {adminLeaderboard.leaderboard.length === 0 ? (
-                <p>No submissions yet.</p>
+                    {adminLeaderboard.leaderboard.length === 0 ? (
+                        <p>No submissions yet.</p>
+                    ) : (
+                        adminLeaderboard.leaderboard.map(entry => (
+                            <div className="event-details" key={entry.player_id}>
+                                <h3>#{entry.rank} - {entry.username}</h3>
+                                <p>Game UID: {entry.game_uid}</p>
+                                <p>Best Time: {entry.formatted_time}</p>
+                                <p>Attempts: {entry.attempts}</p>
+                            </div>
+                        ))
+                    )}
+                </>
             ) : (
-                adminLeaderboard.leaderboard.map(entry => (
-                    <div className="event-details" key={entry.player_id}>
-                        <h3>#{entry.rank} - {entry.username}</h3>
-                        <p>Game UID: {entry.game_uid}</p>
-                        <p>Best Time: {entry.formatted_time}</p>
-                        <p>Attempts: {entry.attempts}</p>
+                <p>Select an event to view its leaderboard.</p>
+            )}
+        </section>
+
+        <section className="leaderboard-card">
+            <h2>PLAYER MANAGEMENT</h2>
+
+            <button
+                type="button"
+                onClick={loadAdminPlayers}
+                disabled={adminPlayersLoading}
+            >
+                {adminPlayersLoading
+                    ? "LOADING PLAYERS..."
+                    : "LOAD REGISTERED PLAYERS"}
+            </button>
+
+            {adminPlayers.length > 0 ? (
+                adminPlayers.map(player => (
+                    <div className="event-details" key={player.id}>
+                        <h3>{player.username}</h3>
+                        <p>Email: {player.email}</p>
+                        <p>Game UID: {player.game_uid}</p>
+                        <p>Submissions: {player.total_submissions}</p>
+                        <p>
+                            Account Type:{" "}
+                            {player.is_admin ? "Administrator" : "Player"}
+                        </p>
+                    </div>
+                ))
+            ) : (
+                <p>No players loaded yet.</p>
+            )}
+        </section>
+
+    </div>
+
+    {/* RIGHT COLUMN */}
+    <div className="admin-right-column">
+
+        <section className="leaderboard-card">
+            <h2>ALL EVENTS</h2>
+
+            {events.length === 0 ? (
+                <p>No events created yet.</p>
+            ) : (
+                events.map(event => (
+                    <div className="event-details" key={event.id}>
+                        <h3>{event.track_name}</h3>
+                        <p><strong>Car:</strong> {event.car_name}</p>
+                        <p>
+                            <strong>Opens:</strong>{" "}
+                            {new Date(event.starts_at).toLocaleString("en-IN")}
+                        </p>
+                        <p>
+                            <strong>Closes:</strong>{" "}
+                            {new Date(event.ends_at).toLocaleString("en-IN")}
+                        </p>
+                        <p><strong>Status:</strong> {event.status}</p>
+
+                        <button
+                            type="button"
+                            onClick={() => loadAdminLeaderboard(event.id)}
+                        >
+                            VIEW LEADERBOARD
+                        </button>
                     </div>
                 ))
             )}
-        </>
-    ) : (
-        <p>Select an event to view its leaderboard.</p>
-    )}
-</section>
+        </section>
 
-<section className="leaderboard-card">
-    <h2>PLAYER MANAGEMENT</h2>
+        
 
-    <button
-        type="button"
-        onClick={loadAdminPlayers}
-        disabled={adminPlayersLoading}
-    >
-        {adminPlayersLoading ? "LOADING PLAYERS..." : "LOAD REGISTERED PLAYERS"}
-    </button>
+    </div>
 
-    {adminPlayers.length > 0 ? (
-        adminPlayers.map(player => (
-            <div className="event-details" key={player.id}>
-                <h3>{player.username}</h3>
-                <p>Email: {player.email}</p>
-                <p>Game UID: {player.game_uid}</p>
-                <p>Submissions: {player.total_submissions}</p>
-                <p>Account Type: {player.is_admin ? "Administrator" : "Player"}</p>
-            </div>
-        ))
-    ) : (
-        <p>No players loaded yet.</p>
-    )}
-</section>
+</div>
+
 
 
             </section>
@@ -671,11 +694,48 @@ if (player && player.is_admin) {
             {activePlayerPage === "dashboard" ? (
     <>
                   <div className="dashboard-top">
-    <div className="welcome-section">
-        <p className="subtitle">PLAYER DASHBOARD</p>
-        <h2>Welcome, {player.current_username}!</h2>
-        <p>Your daily racing competition starts here.</p>
+    
+<div className="dashboard-hero">
+    <div className="hero-heading">
+        <p className="subtitle">ASPHALT CHAMPIONSHIP</p>
+        <h2>DAILY SHOWDOWN</h2>
+        <p>
+            Welcome back, {player.current_username}!
+            Get ready to race, compete and climb the leaderboard.
+        </p>
     </div>
+
+    <div className="dashboard-stats">
+
+        <div className="stat-card">
+            <span className="stat-icon">🏁</span>
+            <div>
+                <p>TOTAL EVENTS</p>
+                <h3>{events.length}</h3>
+            </div>
+        </div>
+
+        <div className="stat-card">
+            <span className="stat-icon">⚡</span>
+            <div>
+                <p>ACTIVE EVENTS</p>
+                <h3>
+                    {events.filter(event => event.status === "open").length}
+                </h3>
+            </div>
+        </div>
+
+        <div className="stat-card">
+            <span className="stat-icon">🏆</span>
+            <div>
+                <p>RANKED PLAYERS</p>
+                <h3>{leaderboard.length}</h3>
+            </div>
+        </div>
+
+    </div>
+</div>
+
 
     <section className="profile-card">
         <h3>PLAYER PROFILE</h3>
