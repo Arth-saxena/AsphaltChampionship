@@ -28,10 +28,12 @@ def normalize_text(text):
 
 
 
+
 def extract_time(text):
     text = str(text)
 
-    # Remove spaces around the decimal point
+    # Remove spaces around colon and decimal point
+    text = re.sub(r"\s*:\s*", ":", text)
     text = re.sub(r"\s*\.\s*", ".", text)
 
     # Match race times with 1-3 millisecond digits
@@ -77,10 +79,16 @@ def time_to_milliseconds(time_text):
 def extract_race_data(detected_text):
     normalized = [normalize_text(text) for text in detected_text]
 
-    results_screen = any(
-        "RACERESULTS" in text for text in normalized
-    )
+    # Detect RACE RESULTS even if OCR splits it across lines
+    combined_text = "".join(normalized)
 
+    results_screen = (
+    "RACERESULTS" in combined_text
+    or (
+        "YOURTIME" in combined_text
+        and "CARNAME" in combined_text
+    )
+)
     # Extract YOUR TIME
     race_time = None
 
@@ -95,15 +103,15 @@ def extract_race_data(detected_text):
 
             if race_time:
                 break
-    # Extract leaderboard row
+   # Extract leaderboard row
+    
     car_name = None
     leaderboard_time = None
 
-    for index, text in enumerate(detected_text):
-        normalized_line = normalize_text(text)
+    for index, text in enumerate(normalized):
 
-        if "PLAYER" in normalized_line and "CARNAME" in normalized_line:
-            # Look at the next few OCR lines for the first race row
+        if "PLAYER" in text and "CARNAME" in text:
+
             for candidate in detected_text[index + 1:index + 5]:
 
                 detected = extract_time(candidate)
@@ -111,33 +119,19 @@ def extract_race_data(detected_text):
                 if detected:
                     leaderboard_time = detected
 
-                    # Remove the detected time from the row
-                    row_without_time = re.sub(
-                        r"\d{1,2}\s*:\s*\d{2}\s*\.\s*\d{1,3}",
-                        "",
-                        candidate
-                    )
+                normalized_row = normalize_car_name(candidate)
 
-                    # Remove position and player-name portion
-                    row_without_time = re.sub(
-                        r"^\s*\d+\s+\(\(\)\)\s*@?\s*",
-                        "",
-                        row_without_time
-                    )
+                for normalized_car, official_name in NORMALIZED_CAR_DATABASE.items():
+                    if normalized_car in normalized_row:
+                        car_name = official_name
+                        break
 
-                    # Find car name after the player name
-                    # Identify the car using the official car database
-                    normalized_row = normalize_car_name(candidate)
-
-                    for normalized_car, official_name in NORMALIZED_CAR_DATABASE.items():
-                        if normalized_car in normalized_row:
-                            car_name = official_name
-                            break
-
+                if leaderboard_time and car_name:
                     break
 
             break
 
+    
    # Use leaderboard time as the official submission time
     official_time = leaderboard_time or race_time
 
@@ -147,6 +141,11 @@ def extract_race_data(detected_text):
         and leaderboard_time is not None
         and race_time == leaderboard_time
     )
+    print("NORMALIZED OCR:", normalized)
+    print("RESULTS SCREEN:", results_screen)
+    print("YOUR TIME:", race_time)
+    print("LEADERBOARD TIME:", leaderboard_time)
+    print("CAR NAME:", car_name)
 
     return {
         "results_screen": results_screen,
@@ -178,11 +177,11 @@ async def preview_race_time(screenshot: UploadFile = File(...)):
         )
 
     suffix_map = {
-        "image/jpeg": ".jpg",
-        "image/png": ".png",
-        "image/webp": ".webp"
-    }
-
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp"
+}
     suffix = suffix_map[screenshot.content_type]
     temp_path = None
 
